@@ -1,0 +1,335 @@
+\documentclass{ltjsarticle} % ここを ltjsarticle に！
+
+% パッケージ類（[dvipdfmx] は消す）
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{float}
+
+
+\renewcommand{\lstlistingname}{ソースコード}
+
+% --- プログラム表示の設定 (C++) ---
+\lstset{
+    language=C++,
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    stringstyle=\color{red},
+    commentstyle=\color{green!60!black},
+    frame=single,
+    numbers=left,
+    breaklines=true,
+    showstringspaces=false
+}
+
+\title{数値解析 第02回 演習レポート}
+\author{沼津高専 制御情報工学科 4年 12番 \\ 氏名：岡田 蓮}
+\date{\today}
+
+\begin{document}
+%\maketitle
+
+\section{演習課題(1)：台形則とleft ruleによる数値積分}
+\subsection{ソースコード}
+作成したプログラムを以下に示す。4種類の被積分関数 $f(x)=3x^2+2x+1$，$f(x)=\sin(\frac{\pi}{2}x)$，$f(x)=2x+1$，$f(x)=\sin(\pi x)$ に対して，区間 $[0,1]$ を $N=2^n$ 分割した台形則(T)とleft rule(L)を計算し，真値との相対誤差を \verb|errors.csv| に出力する。
+
+\begin{lstlisting}[caption=台形則・left ruleの相対誤差を計算するプログラム,captionpos=b]
+#include <iostream>
+#include <fstream>
+#include <cmath>
+using namespace std;
+
+double f1(double x) { return 3 * x * x + 2 * x + 1; }
+double f2(double x) { return sin(M_PI / 2 * x); }
+double f3(double x) { return 2 * x + 1; }
+double f4(double x) { return sin(M_PI * x); }
+
+void integrate(double (*f)(double), double a, double b, double true_value, int limit,
+               const string &label, ofstream &file)
+{
+    double h, T, L, midsum;
+
+    h = b - a;
+    T = h / 2 * (f(a) + f(b));
+    L = f(a) * h;
+    cout << "N = 1, T = " << T << ", L = " << L
+         << ", Relative Error T = " << (T - true_value) / true_value
+         << ", Relative Error L = " << (L - true_value) / true_value << endl;
+    file << label << ",0,1,"
+         << abs((T - true_value) / true_value) << ","
+         << abs((L - true_value) / true_value) << "\n";
+
+    for (int n = 1; n < limit; n++)
+    {
+        int N = pow(2, n);
+        h = (b - a) / N;
+
+        midsum = 0;
+        for (int j = 0; j < N / 2; j++)
+            midsum += f(a + (2 * j + 1) * h);
+        T = T / 2 + h * midsum;
+
+        double Lsum = 0;
+        for (int j = 0; j < N; j++)
+            Lsum += f(a + j * h) * h;
+        L = Lsum;
+
+        cout << "N = " << N << ", T = " << T << ", L = " << L
+             << ", Relative Error T = " << (T - true_value) / true_value
+             << ", Relative Error L = " << (L - true_value) / true_value << endl;
+        file << label << "," << n << "," << N << ","
+             << abs((T - true_value) / true_value) << ","
+             << abs((L - true_value) / true_value) << "\n";
+    }
+}
+
+int main()
+{
+    int limit;
+    cout << "Enter the number of limit: ";
+    cin >> limit;
+
+    ofstream file("errors.csv");
+    file << "func,n,N,err_T,err_L\n";
+
+    cout << "\n--- f(x) = 3x^2 + 2x + 1, [0,1], true = 3 ---" << endl;
+    integrate(f1, 0, 1, 3.0, limit, "3x2+2x+1", file);
+
+    cout << "\n--- f(x) = sin(pi/2 * x), [0,1], true = 2/pi ---" << endl;
+    integrate(f2, 0, 1, 2.0 / M_PI, limit, "sin(pi/2*x)", file);
+
+    cout << "\n--- f(x) = 2x + 1, [0,1], true = 2 ---" << endl;
+    integrate(f3, 0, 1, 2.0, limit, "2x+1", file);
+
+    cout << "\n--- f(x) = sin(pi * x), [0,1], true = 2/pi ---" << endl;
+    integrate(f4, 0, 1, 2.0 / M_PI, limit, "sin(pi*x)", file);
+}
+\end{lstlisting}
+
+\subsection{実行結果}
+\verb|errors.csv| を Python(matplotlib) で読み込み，各関数ごとに台形則とleft ruleの相対誤差を両対数軸（0が現れる区間は symlog）でプロットした結果を以下に示す。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{errors.png}
+    \caption{4関数における台形則とleft ruleの相対誤差}
+    \label{fig:errors}
+\end{figure}
+
+\subsection{考察}
+
+\subsubsection{理論的な収束次数の確認}
+台形則とleft ruleの誤差の違いは，Euler--Maclaurinの公式（あるいはTaylor展開）から理論的に導出できる。
+区間$[x_i, x_i+h]$における真の積分値と各公式の値の差を$f$のTaylor展開を用いて評価すると，left ruleは
+\[
+\int_{x_i}^{x_i+h} f(x)\,dx - f(x_i)h = \frac{h^2}{2}f'(x_i) + O(h^3)
+\]
+となり，1区間あたり$O(h^2)$，これを$N=(b-a)/h$個の区間について足し合わせると，全体の誤差は$O(h)$（すなわち$n$を1増やす，つまり$N$を2倍にすると誤差はおよそ$\frac{1}{2}$倍）となる。
+一方，台形則は
+\[
+\int_{x_i}^{x_i+h} f(x)\,dx - \frac{h}{2}\bigl(f(x_i)+f(x_i+h)\bigr) = -\frac{h^3}{12}f''(x_i) + O(h^4)
+\]
+となり，1区間あたり$O(h^3)$，全体では$O(h^2)$（$N$を2倍にすると誤差はおよそ$\frac{1}{4}$倍）となる。
+
+この理論値を検証するため，隣り合う$n$の相対誤差の比 $\dfrac{\text{err}(n)}{\text{err}(n+1)}$ を実際に計算したものを表\ref{tab:ratio1}に示す。
+
+\begin{table}[H]
+\centering
+\caption{相対誤差の減少比（理論値：left rule $\to 2$，台形則 $\to 4$）}
+\label{tab:ratio1}
+\begin{tabular}{c|cc|cc}
+\hline
+ & \multicolumn{2}{c|}{$f(x)=3x^2+2x+1$} & \multicolumn{2}{c}{$f(x)=\sin(\frac{\pi}{2}x)$} \\
+$n$ & 台形則の比 & left ruleの比 & 台形則の比 & left ruleの比 \\
+\hline
+1 & 4.000 & 1.778 & 4.132 & 2.249 \\
+2 & 4.000 & 1.895 & 4.031 & 2.125 \\
+3 & 4.000 & 1.949 & 4.008 & 2.064 \\
+4 & 4.000 & 1.975 & 4.002 & 2.032 \\
+5 & 4.000 & 1.987 & 4.000 & 2.016 \\
+\hline
+\end{tabular}
+\end{table}
+
+表\ref{tab:ratio1}より，$n$が大きくなるにつれて台形則の比は$4$に，left ruleの比は$2$に収束していく様子が確認でき，理論的な収束次数（それぞれ2次・1次）と実測値が一致することがわかる。とくに$3x^2+2x+1$のような2次関数では，台形則の誤差比が最初から厳密に$4.000$となっているが，これは台形則の誤差の主要項が$f''$（2次の項の係数）にのみ依存し，3次以上の高次項の寄与がそもそも存在しないためだと考えられる。
+
+\subsubsection{$f(x)=2x+1$：台形則の誤差が厳密に$0$になる理由}
+$f(x)=2x+1$ では，台形則の誤差が全ての$n$で厳密に$0$となった。前小節の誤差公式
+$-\frac{h^3}{12}f''(x_i)$
+において，$f(x)=2x+1$は1次関数であるため$f''(x)\equiv 0$であり，高次の誤差項もすべて$f$の2階以上の導関数に依存する形で消えるため，台形則は1次関数に対して原理的に誤差$0$の公式となる。これは数値誤差ではなく，理論通りの結果である。
+一方，left ruleは$f'(x_i)=2$を用いた1次の誤差項が残るため，通常通り$O(h)$で減少する。
+なお，対数軸では$0$をそのまま表示できないため（$\log 0 = -\infty$），グラフでは symlog スケールを用いて$0$を軸の基準位置に正しく表示するよう対応した。
+
+\subsubsection{$f(x)=\sin(\pi x)$：台形則とleft ruleが完全に一致する理由}
+$f(x)=\sin(\pi x)$ では，台形則とleft ruleの誤差がほぼ完全に一致し，表\ref{tab:ratio1}と同じ形式で比を計算すると，台形則・left ruleのどちらも比がほぼ$4$に収束するという，通常のleft rule（本来$O(h)$，比は$2$のはず）とは異なる結果が得られた。この現象は，$f(0)=f(1)=0$という区間端点の値がどちらも$0$になるという，この関数に特有の性質に起因する。
+
+台形則の式
+\[
+T = h\left(\frac{f(a)}{2}+\frac{f(b)}{2}+\sum_{j=1}^{N-1}f(a+jh)\right)
+\]
+において$f(a)=f(b)=0$を代入すると両端の項が消え，
+\[
+T = h\sum_{j=1}^{N-1}f(a+jh)
+\]
+となる。一方，left ruleは
+\[
+L = h\left(f(a)+\sum_{j=1}^{N-1}f(a+jh)\right)
+\]
+であるが，ここでも$f(a)=0$であるため，
+\[
+L = h\sum_{j=1}^{N-1}f(a+jh)
+\]
+となり，$T$と$L$は数式上完全に同一の式になる。つまりこれは偶然の一致やバグではなく，端点の値がともに$0$になる関数に対しては，left ruleが台形則と数学的に等価になり，結果として台形則と同じ$O(h^2)$の収束（誤差比$4$）を示す，という数学的必然である。
+
+実際にPythonで独立に高精度の再計算を行い検証したところ，$T$と$L$の差はどの$n$でも$10^{-16}$程度（倍精度の丸め誤差の範囲）に収まっており，理論通り両者が数式的に一致していることを確認できた。またこの検証の過程で，$N=1$のときのみ$T\approx6.12\times10^{-17}$とわずかに非ゼロになる一方，$L$は厳密に$0$になるという違いも見つかった。これは，\verb|M_PI|が数学的な円周率$\pi$の有限精度近似値であるために，$\sin(\text{M\_PI})$が理論上の$0$ではなくおよそ$1.22\times10^{-16}$というごく小さな非ゼロ値になり，この値が台形則の式にのみ$f(b)$として含まれるために生じたものである。left ruleには$f(b)$の項が含まれないため，この影響を受けない。
+
+\section{演習課題(2)：Romberg法（台形則・left rule・Simpson則・Romberg法の比較）}
+\subsection{ソースコード}
+$f(x)=\sin(\frac{\pi}{2}x)$ に対して，台形則(T)・left rule(L)に加え，Richardson外挿によるSimpson則相当の値(S)と，さらに外挿を繰り返すRomberg法(R)を計算し，各手法の相対誤差を \verb|errors2.csv| に出力するプログラムを以下に示す。
+
+\begin{lstlisting}[caption=Romberg法の相対誤差を計算するプログラム,captionpos=b]
+#include <iostream>
+#include <fstream>
+#include <cmath>
+#include <vector>
+using namespace std;
+
+double f(double x) { return sin(M_PI / 2 * x); }
+
+int main()
+{
+    double a = 0.0, b = 1.0;
+    double true_value = 2.0 / M_PI;
+    int limit;
+
+    cout << "Enter the number of limit: ";
+    cin >> limit;
+
+    ofstream file("errors2.csv");
+    file << "n,N,err_T,err_L,err_S,err_R\n";
+
+    vector<vector<double>> R(limit, vector<double>(limit, 0.0));
+
+    double h = b - a;
+    double T = h / 2 * (f(a) + f(b));
+    double L = f(a) * h;
+    R[0][0] = T;
+    cout << "N = 1, T = " << T << ", L = " << L
+         << ", Relative Error T = " << (T - true_value) / true_value
+         << ", Relative Error L = " << (L - true_value) / true_value << endl;
+    file << 0 << "," << 1 << ","
+         << abs((T - true_value) / true_value) << ","
+         << abs((L - true_value) / true_value) << ","
+         << abs((T - true_value) / true_value) << ","
+         << abs((R[0][0] - true_value) / true_value) << "\n";
+
+    for (int n = 1; n < limit; n++)
+    {
+        int N = pow(2, n);
+        h = (b - a) / N;
+
+        double midsum = 0;
+        for (int j = 0; j < N / 2; j++)
+            midsum += f(a + (2 * j + 1) * h);
+        double T_back = T;
+        T = T / 2 + h * midsum;
+
+        double Lsum = 0;
+        for (int j = 0; j < N; j++)
+            Lsum += f(a + j * h) * h;
+        L = Lsum;
+
+        double S = 4.0 / 3.0 * T - 1.0 / 3.0 * T_back;
+
+        R[n][0] = T;
+        for (int k = 1; k <= n; k++)
+        {
+            double p = pow(4.0, k);
+            R[n][k] = (p * R[n][k - 1] - R[n - 1][k - 1]) / (p - 1);
+        }
+
+        cout << "N = " << N << ", T = " << T << ", L = " << L << ", S = " << S << ", R = " << R[n][n]
+             << ", Relative Error T = " << (T - true_value) / true_value
+             << ", Relative Error L = " << (L - true_value) / true_value
+             << ", Relative Error S = " << (S - true_value) / true_value
+             << ", Relative Error R = " << (R[n][n] - true_value) / true_value << endl;
+        file << n << "," << N << ","
+             << abs((T - true_value) / true_value) << ","
+             << abs((L - true_value) / true_value) << ","
+             << abs((S - true_value) / true_value) << ","
+             << abs((R[n][n] - true_value) / true_value) << "\n";
+    }
+}
+\end{lstlisting}
+
+\subsection{実行結果}
+\verb|errors2.csv| をもとに，left rule・台形則・Simpson則・Romberg法の4手法の相対誤差を1つのグラフにまとめた結果を以下に示す。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{errors2.png}
+    \caption{$f(x)=\sin(\frac{\pi}{2}x)$ における4手法の相対誤差比較}
+    \label{fig:errors2}
+\end{figure}
+
+\subsection{考察}
+
+\subsubsection{Richardson外挿によるSimpson則・Romberg法の導出}
+台形則の誤差はEuler--Maclaurinの公式により
+\[
+T(h) = I + c_1 h^2 + c_2 h^4 + c_3 h^6 + \cdots
+\]
+という形で，真の積分値$I$のまわりに$h$の偶数ベキで展開できることが知られている（$c_1,c_2,\dots$は被積分関数の高階導関数で決まる定数）。分割幅を半分にした$T(h/2)$についても同様に
+\[
+T(h/2) = I + c_1 \frac{h^2}{4} + c_2 \frac{h^4}{16} + \cdots
+\]
+が成り立つ。この2式から$h^2$の項を消去するように線形結合を取ると，
+\[
+S = \frac{4T(h/2) - T(h)}{4-1} = \frac{4}{3}T(h/2) - \frac{1}{3}T(h) = I + c_2' h^4 + O(h^6)
+\]
+となり，プログラム中の\verb|S = 4.0/3.0*T - 1.0/3.0*T_back|は，まさにこの式を実装したものである。これは1次の誤差項$c_1h^2$を打ち消すことで見かけ上の収束次数を2次から4次へ引き上げる操作であり，実際にSimpson則の公式と一致する。
+
+さらに，このSimpson則の値どうしに対して再び同様の消去（今度は$h^4$の項を消去）を行うと6次収束の値が得られ，これを繰り返し適用したものがRomberg法である。プログラム中の
+\[
+R[n][k] = \frac{4^k R[n][k-1] - R[n-1][k-1]}{4^k - 1}
+\]
+は，$k$段目でちょうど$h^{2k}$の誤差項を消去する漸化式になっており，$k$を増やすごとに理論上の収束次数が$2$ずつ上がっていく（$k=0$:2次＝台形則，$k=1$:4次＝Simpson則，$k=2$:6次，…）。
+
+\subsubsection{収束次数の数値的検証}
+表\ref{tab:ratio2}に，4手法それぞれについて隣り合う$n$の相対誤差の比を示す。
+
+\begin{table}[H]
+\centering
+\caption{$f(x)=\sin(\frac{\pi}{2}x)$における相対誤差の減少比}
+\label{tab:ratio2}
+\begin{tabular}{c|cccc}
+\hline
+$n$ & left rule & 台形則 & Simpson則 & Romberg法 \\
+\hline
+1 & 2.249 & 4.132  & 94.129   & 94.129 \\
+2 & 2.125 & 4.031  & 16.940   & 270.303 \\
+3 & 2.064 & 4.008  & 16.224   & 1035.672 \\
+4 & 2.032 & 4.002  & 16.055   & 4106.505 \\
+5 & 2.016 & 4.000  & 16.014   & 11372.016 \\
+6 & 2.008 & 4.000  & 16.003   & 1.000（丸め誤差の影響） \\
+\hline
+\end{tabular}
+\end{table}
+
+left ruleは理論値$2$（1次収束），台形則は理論値$4$（2次収束）に単調に近づいており，これは課題(1)の結果とも整合する。Simpson則の比は$n$が大きくなるにつれて理論値$16=2^4$（4次収束）に収束していく様子が明確に確認できる。Romberg法については，$n=1$から$5$にかけて比が$94\to270\to1036\to4107\to11372$と急激に増加しており，段数を重ねるごとに収束次数が跳ね上がっていくRichardson外挿の性質がよく表れている。理論上は$R[n][n]$の収束次数が$n$とともにどんどん上がっていくため，比は一定値に収束せず増加し続けるはずであるが，$n=6$以降は後述する丸め誤差の影響で比が破綻している。
+
+\subsubsection{機械イプシロンによる収束の限界}
+Simpson則とRomberg法は，$n$がおよそ12以降になると相対誤差が$10^{-14}\sim10^{-16}$付近で下げ止まり，増減を繰り返すギザギザした挙動を示した。これは，倍精度の計算機イプシロン（約$2.22\times10^{-16}$）に到達したことで丸め誤差が支配的になり，これ以上分割数を増やしても打ち切り誤差の減少という本来の意味での精度向上が見込めなくなったためである。
+
+実際に\verb|errors2.csv|を確認すると，Romberg法の相対誤差が厳密に$0$になっている行（$n=7,8,11$）が存在した。これは真値と偶然ビット単位で一致したことによるものであり，対数軸では$0$を表示できないため，グラフでは symlog スケールを用いてこの$0$を軸の基準位置に正しく表示した。
+
+この機械精度への到達は，表\ref{tab:ratio2}の$n=6$における比が理論値から大きく外れて$1.000$になっていること，および$n=7$では前後の値がともに$0$または極小となり比自体が定義できなくなること（表には記載していない）からも裏付けられる。これは，Romberg法の打ち切り誤差が$n=5$付近ですでに$10^{-16}$程度まで減少しており，それ以降の変動はアルゴリズムの収束性ではなく，加減算の順序に依存するランダムな丸め誤差の増減を反映しているためだと考えられる。すなわち，どれほど収束の速いアルゴリズムを用いても，倍精度演算という土台の上では機械イプシロンより高い精度を得ることは原理的に不可能であることが，本実験からも定量的に確認できた。
+
+\section{感想}
+台形則とleft ruleという基本的な数値積分公式でも，理論通りの収束次数の違いが確認できた。
+また，Richardson外挿を繰り返すことで台形則から Simpson則，Romberg法へと精度を段階的に高められることを実際に確かめられた。
+一方で，どれだけ高次の手法を用いても倍精度の計算機イプシロンという壁は超えられず，$10^{-15}$付近では丸め誤差そのものが支配的になることも実感できた。
+グラフ作成の過程では，誤差が厳密に$0$になる場合や，2つの手法の誤差が完全に一致する場合など，対数軸では素直に描画できないケースに何度も遭遇し，symlogスケールや線種の工夫によって正しく可視化する重要性を学んだ。
+
+\end{document}

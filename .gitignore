@@ -1,0 +1,11 @@
+# LaTeX 中間ファイル
+*.aux
+*.log
+*.toc
+*.out
+*.synctex.gz
+*.fdb_latexmk
+*.fls
+
+# PDF (成果物として管理したくない場合)
+*.pdf
